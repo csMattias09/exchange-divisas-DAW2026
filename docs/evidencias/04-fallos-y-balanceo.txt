@@ -1,0 +1,35 @@
+Evidencia real (2026-12-04) sobre el stack de la arquitectura de produccion (nginx least_conn + backend-1 + backend-2 + PostgreSQL).
+
+### 1. Balanceo con las dos replicas en marcha
+  xchang-backend-1 = 172.24.0.6
+  xchang-backend-2 = 172.24.0.7
+  60 peticiones a /api/moneda -> codigos HTTP: 60 200;
+    30 replica 172.24.0.6:8080
+    30 replica 172.24.0.7:8080
+
+### 2. Se DETIENE backend-1 (docker compose stop backend-1)
+  40 peticiones a /api/moneda -> codigos HTTP: 39 200;1 504;
+    1 replica 172.24.0.6:8080
+    38 replica 172.24.0.7:8080
+
+### 3. Se REINICIA backend-1: vuelve a recibir trafico
+  60 peticiones a /api/moneda -> codigos HTTP: 60 200;
+    30 replica 172.24.0.6:8080
+    30 replica 172.24.0.7:8080
+
+### 4. Se detiene la BASE DE DATOS (docker compose stop db)
+$ curl -i http://localhost:5198/health
+HTTP/1.1 503 Service Unavailable
+{"status":"error","version":"1.0.0"}
+$ docker compose ps
+backend-1: Up About a minute (unhealthy)
+backend-2: Up 2 minutes (unhealthy)
+db: Exited (0) About a minute ago
+nginx: Up 2 minutes (healthy)
+$ GET /api/moneda (lee la BD)
+  HTTP 500
+$ docker compose start db  ->  GET /health
+{"status":"ok","version":"1.0.0"}
+backend-1: Up 2 minutes (healthy)
+backend-2: Up 3 minutes (healthy)
+db: Up 45 seconds (healthy)

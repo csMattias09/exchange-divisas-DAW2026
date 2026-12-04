@@ -1,0 +1,28 @@
+Evidencia real (2026-12-04): el mismo escaneo que ejecuta el pipeline (Trivy, severidad CRITICAL, ignora vulnerabilidades sin parche; codigo de salida 1 = bloquea la liberacion).
+Hallazgo: con nginx-unprivileged 1.28-alpine (backend) y 1.27-alpine (frontend) Trivy bloqueaba la liberacion (CRITICAL con parche disponible). Se paso a 1.31-alpine + 'apk upgrade'.
+
+$ trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 xchang-backend:1.0.0
+   -> codigo de salida: 0   (0 = sin CRITICAL con parche)
+
+$ trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 xchang-nginx:1.0.0
+   -> codigo de salida: 0   (0 = sin CRITICAL con parche)
+
+$ trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 xchang-frontend:1.0.0
+   -> codigo de salida: 0   (0 = sin CRITICAL con parche)
+
+$ usuarios sin privilegios
+   xchang-backend-1   uid=1654(app) gid=1654(app) groups=1654(app)
+   xchang-nginx       uid=101(nginx) gid=101(nginx) groups=101(nginx)
+   xchang-frontend    uid=101(nginx) gid=101(nginx) groups=101(nginx),101(nginx)
+
+$ tamanos de imagen
+xchang-frontend:1.0.0  115MB
+xchang-nginx:1.0.0  113MB
+xchang-backend:1.0.0  348MB
+xchang-api:1.0.0  348MB
+xchang-web:1.0.0  76.4MB
+
+$ HEALTHCHECK y etiquetas OCI
+   xchang-backend:1.0.0  version=1.0.0  revision=aaaaaaa  healthcheck=si
+   xchang-nginx:1.0.0  version=1.0.0  revision=1.0.0  healthcheck=si
+   xchang-frontend:1.0.0  version=1.0.0  revision=aaaaaaa  healthcheck=si

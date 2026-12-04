@@ -1,0 +1,17 @@
+Prueba de humo contra http://localhost:5198
+1) Salud del backend (Nginx -> replica -> base de datos)
+  [ OK  ] GET /health -> 200 {"status":"ok","version":"1.0.0"}
+2) Catalogo leido de la base de datos
+  [ OK  ] GET /api/moneda -> 200 (monedas leidas de PostgreSQL)
+3) Ruta protegida sin token
+  [ OK  ] GET /api/billetera sin token -> 401
+4) Registro (escritura en la base de datos)
+  [ OK  ] POST /api/auth/register -> 200 (usuario smoke96358221)
+5) Inicio de sesion
+  [ OK  ] POST /api/auth/login -> 200 (token de sesion recibido)
+6) Ruta protegida con token
+  [ OK  ] GET /api/billetera con token -> 200
+7) Cierre de sesion
+  [ OK  ] POST /api/auth/logout -> 204
+
+RESULTADO: todo OK (Nginx -> API -> base de datos)

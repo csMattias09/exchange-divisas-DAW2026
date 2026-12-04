@@ -1,0 +1,26 @@
+Evidencia real (2026-12-04). Stack de la arquitectura de produccion (nginx + backend-1 + backend-2) con imagenes versionadas.
+SKIP_PULL=1: las imagenes 1.0.0 y 1.0.1 se construyeron localmente (en el pipeline salen de GHCR).
+
+$ ./scripts/deploy.sh 1.0.1      (version nueva; la actual es 1.0.0)
+Version actual: 1.0.0   ->   version nueva: 1.0.1
+Esperando que los servicios esten saludables...
+RESULTADO: todo OK (Nginx -> API -> base de datos)
+Despliegue exitoso: 1.0.1
+  xchang-backend-1 -> xchang-backend:1.0.1  etiqueta OCI version=1.0.1 revision=bbbbbbb
+  xchang-backend-2 -> xchang-backend:1.0.1  etiqueta OCI version=1.0.1 revision=bbbbbbb
+  xchang-nginx -> xchang-nginx:1.0.1  etiqueta OCI version=1.0.1 revision=1.0.1
+  GET /health -> {"status":"ok","version":"1.0.1"}
+
+$ ./scripts/rollback.sh          (vuelve a la version previa)
+Rollback a la version 1.0.0
+RESULTADO: todo OK (Nginx -> API -> base de datos)
+Rollback completado: 1.0.0
+  xchang-backend-1 -> xchang-backend:1.0.0  etiqueta OCI version=1.0.0 revision=aaaaaaa
+  xchang-backend-2 -> xchang-backend:1.0.0  etiqueta OCI version=1.0.0 revision=aaaaaaa
+  xchang-nginx -> xchang-nginx:1.0.0  etiqueta OCI version=1.0.0 revision=1.0.0
+  GET /health -> {"status":"ok","version":"1.0.0"}
+
+$ cat .deploy/history.log
+2026-12-03T23:23:41-05:00 DEPLOY OK 1.0.0 (antes 1.0.0)
+2026-12-03T23:24:03-05:00 DEPLOY OK 1.0.1 (antes 1.0.0)
+2026-12-03T23:24:23-05:00 ROLLBACK OK 1.0.0

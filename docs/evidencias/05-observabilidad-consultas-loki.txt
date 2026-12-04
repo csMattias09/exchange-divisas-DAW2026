@@ -1,0 +1,35 @@
+Evidencia real (2026-12-04): consultas LogQL de los paneles del dashboard 'X-Chang - Observabilidad' ejecutadas contra Loki.
+Stack: nginx (least_conn) + backend-1 + backend-2 + PostgreSQL; Promtail lee los contenedores por docker.sock.
+
+Etiquetas que Promtail agrega a cada linea: container, level, method, project, service, status
+
+$ Panel 7 - peticiones por replica (ultimos 30 min)
+   replica 172.24.0.6:8080 -> 249 peticiones
+   replica 172.24.0.7:8080 -> 248 peticiones
+
+$ Panel 6 - peticiones por codigo de estado (ultimos 30 min)
+   HTTP 200 -> 466
+   HTTP 204 -> 10
+   HTTP 401 -> 15
+   HTTP 404 -> 4
+   HTTP 500 -> 4
+   HTTP 504 -> 2
+
+$ Panel 8 - latencia p95 de la API (s, ultimos 30 min)
+   p95 = 0.165 s
+
+$ Panel 2 - respuestas 5xx (ultimos 30 min: caida de backend-1 y de la base de datos)
+   5xx = 6
+
+$ Panel 9 - logs por servicio (ultimos 30 min)
+   backend-1  463 lineas
+   backend-2  448 lineas
+   db         330 lineas
+   grafana    2075 lineas
+   loki       431 lineas
+   nginx      1237 lineas
+   promtail   77 lineas
+
+$ Panel 4 - logs nivel Error de la API (ultimos 30 min)
+   errores = 22
+   ultimo: Microsoft.AspNetCore.Server.Kestrel | Connection id "0HNQHNQ0JE58I", Request id "0HNQHNQ0JE58I:00000001": An unhandled exception was throw

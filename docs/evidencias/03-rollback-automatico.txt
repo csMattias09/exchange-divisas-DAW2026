@@ -1,0 +1,20 @@
+Evidencia real (2026-12-04). Se intenta desplegar la version 2.0.0, DEFECTUOSA (una imagen que no es la API: el contenedor termina al arrancar).
+deploy.sh detecta que los servicios no quedan sanos y vuelve solo a la version anterior.
+
+$ ./scripts/deploy.sh 2.0.0
+Version actual: 1.0.0   ->   version nueva: 2.0.0
+dependency failed to start: container xchang-backend-2 has no healthcheck configured
+Esperando que los servicios esten saludables...
+El despliegue de 2.0.0 fallo (servicios no sanos: no arrancaron). Volviendo a 1.0.0...
+Rollback a la version 1.0.0
+RESULTADO: todo OK (Nginx -> API -> base de datos)
+Rollback completado: 1.0.0
+
+$ version en ejecucion despues del fallo
+  GET /health -> {"status":"ok","version":"1.0.0"}
+  backend-1 -> xchang-backend:1.0.0
+
+$ cat .deploy/history.log (ultimas lineas)
+2026-12-03T23:24:23-05:00 ROLLBACK OK 1.0.0
+2026-12-03T23:24:28-05:00 DEPLOY FALLIDO 2.0.0 -> rollback a 1.0.0
+2026-12-03T23:24:48-05:00 ROLLBACK OK 1.0.0
