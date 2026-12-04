@@ -1,0 +1,54 @@
+Evidencia 07 - Despliegue real en produccion (Railway) y verificacion del pipeline
+Fecha: 4 de diciembre de 2026 (horas en GMT-5)
+
+$ estado inicial en Railway (proyecto xchang: nginx, backend-1, backend-2)
+  Los 3 servicios tenian solo despliegues "inicial" hechos con la CLI (railway up) hace 26 dias,
+  sin repositorio conectado: un push a main no desplegaba nada.
+$ curl -s https://nginx-production-2603.up.railway.app/health
+{"status":"ok"}                          <- codigo anterior a la Entrega 3 (sin campo version)
+
+$ configuracion aplicada en Railway
+  backend-1, backend-2, nginx -> repo csMattias09/exchange-divisas-DAW2026, rama main, "Wait for CI" activado
+  nginx                       -> Root Directory /nginx
+  backend-2                   -> BackgroundJobs__NotificacionesEnabled=false (la cola de correos queda solo en backend-1)
+
+$ variables de GitHub Actions (Settings > Secrets and variables > Actions > Variables)
+  backend : API_BASE_URL = https://nginx-production-2603.up.railway.app
+  frontend: WEB_URL      = https://xchang-theta.vercel.app
+            API_URL      = https://nginx-production-2603.up.railway.app/api
+
+$ release gradual: backend-1 -> backend-2 -> nginx, sondeando GET /health
+-- despliegue de backend-1 (commit 25644e0) --
+00:21:00 {"status":"ok"}
+00:21:16 {"status":"ok"}
+00:21:32 {"status":"ok","version":"sha-25644e0"}
+-- despliegue de backend-2 (3 peticiones por linea) --
+00:22:58 {"status":"ok","version":"sha-25644e0"} | {"status":"ok"} | {"status":"ok"}
+00:23:15 {"status":"ok","version":"sha-25644e0"} | {"status":"ok","version":"sha-25644e0"} | {"status":"ok"}
+00:23:31 {"status":"ok"} | {"status":"ok","version":"sha-25644e0"} | {"status":"ok","version":"sha-25644e0"}
+00:23:59 {"status":"ok"} |  | {"status":"ok","version":"sha-25644e0"}      <- 1 respuesta vacia durante el reemplazo
+00:24:17 {"status":"ok","version":"sha-25644e0"} | {"status":"ok","version":"sha-25644e0"} | {"status":"ok","version":"sha-25644e0"}
+-- despliegue de nginx --
+00:25:58 /nginx-health=404 (nginx anterior, sin esa ruta) | /health={"status":"ok","version":"sha-25644e0"}
+00:26:47 /nginx-health=200 ok                             | /health={"status":"ok","version":"sha-25644e0"}
+
+$ verificacion final
+/health         200
+/nginx-health   200
+/api/Moneda     200
+/api/Pais       200
+6 de 6 GET /health -> {"status":"ok","version":"sha-25644e0"}
+https://xchang-theta.vercel.app -> 200
+
+$ GitHub Actions: re-ejecucion del push a main/master con las variables ya definidas
+backend  (run 47269056129, commit 25644e0):
+  Pruebas (xUnit)=success ; Imagen nginx=success ; Imagen backend=success ;
+  Verificar version desplegada en Railway=success
+frontend (run 47269061418, commit 330d337):
+  Imagen del frontend=success ; Verificar el sitio publicado en Vercel=success
+
+$ Quality Gate de SonarCloud (api/qualitygates/project_status)
+backend : ERROR  new_security_rating=3 (exige 1)  new_coverage=20.2 (exige 80)
+frontend: ERROR  new_security_rating=3 (exige 1)
+  -> el despliegue no se bloqueo: "Wait for CI" de Railway solo espera los workflows de GitHub Actions
+     y el workflow "SonarQube" no espera el resultado del Quality Gate.
