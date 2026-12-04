@@ -42,6 +42,14 @@ server {
         access_log off;
     }
 
+    # Salud del propio Nginx (healthcheck del contenedor): no depende de las replicas.
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok
+";
+    }
+
     location / {
         return 404;
     }

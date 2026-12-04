@@ -26,3 +26,6 @@ appsettings.*.json
 
 # Archivos temporales de la CLI de Supabase
 supabase/.temp/
+
+# Estado local de despliegues (scripts/deploy.sh)
+.deploy/

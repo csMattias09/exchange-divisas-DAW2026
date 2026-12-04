@@ -65,7 +65,10 @@ builder.Services.AddHttpClient<IEmailService, EmailService>(client =>
     client.BaseAddress = new Uri("https://api.brevo.com/");
 });
 builder.Services.AddScoped<INotificacionesCorreoService, NotificacionesCorreoService>();
-builder.Services.AddHostedService<NotificacionesBackgroundService>();
+// Con varias replicas solo una debe procesar la cola de correos; si no, cada correo sale dos veces.
+// En Railway: BackgroundJobs__NotificacionesEnabled=false en backend-2 (por defecto esta activo).
+if (builder.Configuration.GetValue("BackgroundJobs:NotificacionesEnabled", true))
+    builder.Services.AddHostedService<NotificacionesBackgroundService>();
 
 builder.Services.AddScoped<IAuditoriaAdministrativaRepository, AuditoriaAdministrativaRepository>();
 builder.Services.AddScoped<IAuditoriaAdministrativaService, AuditoriaAdministrativaService>();
@@ -96,11 +99,18 @@ if (app.Environment.IsDevelopment())
 app.UseCors("dev");
 app.UseHttpsRedirection();
 
+// Version desplegada: APP_VERSION (la fija la imagen Docker con la etiqueta X.Y.Z o sha-<commit>);
+// en Railway, si no esta definida, se usa el commit que Railway expone en RAILWAY_GIT_COMMIT_SHA.
+var versionDesplegada = Environment.GetEnvironmentVariable("APP_VERSION") is { Length: > 0 } v && v != "dev"
+    ? v
+    : Environment.GetEnvironmentVariable("RAILWAY_GIT_COMMIT_SHA") is { Length: >= 7 } sha ? $"sha-{sha[..7]}" : "dev";
+
 // Health check para Railway y el balanceo de Nginx; no expone detalles del error.
+// Incluye la version para saber, desde fuera, que codigo esta atendiendo (y para verificar un rollback).
 app.MapGet("/health", async (ExchangeDivisasDbContext db) =>
     await db.Database.CanConnectAsync()
-        ? Results.Ok(new { status = "ok" })
-        : Results.Json(new { status = "error" }, statusCode: StatusCodes.Status503ServiceUnavailable));
+        ? Results.Ok(new { status = "ok", version = versionDesplegada })
+        : Results.Json(new { status = "error", version = versionDesplegada }, statusCode: StatusCodes.Status503ServiceUnavailable));
 
 app.UseAuthentication();
 app.UseAuthorization();

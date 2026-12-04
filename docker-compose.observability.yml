@@ -1,0 +1,64 @@
+# =====================================================================
+# Observabilidad: Grafana + Loki + Promtail sobre el stack de docker-compose.yml.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.demo-db.yml -f docker-compose.observability.yml up -d
+#   Grafana: http://localhost:3000  (usuario admin, clave GRAFANA_ADMIN_PASSWORD del .env)
+#   Dashboard: carpeta "X-Chang" > "X-Chang - Observabilidad" (ya provisionado)
+#
+# Promtail descubre los contenedores del proyecto "xchang-backend" por docker.sock (solo lectura),
+# parsea el log de Nginx (formato "replicas" de nginx/default.conf.template) y el log JSON de la API.
+# =====================================================================
+x-observability-env: &json-logs
+  Logging__Console__FormatterName: json      # la API escribe una linea JSON por evento
+
+services:
+  backend-1:
+    environment:
+      <<: *json-logs
+  backend-2:
+    environment:
+      <<: *json-logs
+
+  loki:
+    image: grafana/loki:3.6.23
+    container_name: xchang-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+
+  promtail:
+    image: grafana/promtail:3.6.11
+    container_name: xchang-promtail
+    restart: unless-stopped
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes:
+      - ./observability/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail_positions:/positions
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:12.4.16
+    container_name: xchang-grafana
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD en el .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - loki
+
+volumes:
+  loki_data:
+  grafana_data:
+  promtail_positions:

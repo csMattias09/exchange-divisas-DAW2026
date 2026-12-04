@@ -1,0 +1,132 @@
+name: Imagen Docker
+
+# Pipeline de entrega del backend (complementa al workflow "SonarQube", que ya compila, prueba y analiza):
+#   pull_request a main  -> prueba y construye las imagenes (no publica nada)
+#   push a main          -> prueba, escanea, publica en GHCR (etiqueta sha-<commit>) y VERIFICA el despliegue en Railway
+#   tag vX.Y.Z           -> igual, y publica ademas la etiqueta de version X.Y.Z (la que se usa para rollback)
+# El despliegue en si lo hace Railway al detectar el push a main (Settings > "Wait for CI" activado).
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+concurrency:
+  group: imagen-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------- 1. PRUEBAS
+  pruebas:
+    name: Pruebas (xUnit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Compilar y ejecutar pruebas
+        run: dotnet test X-Chang.Tests/X-Chang.Tests.csproj -c Release --nologo
+
+  # ---------------------------------------------------------------- 2. IMAGENES -> GHCR
+  imagen:
+    name: Imagen ${{ matrix.componente }}
+    needs: pruebas
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - componente: backend
+            contexto: .
+            imagen: xchang-backend
+          - componente: nginx
+            contexto: ./nginx
+            imagen: xchang-nginx
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nombre y etiqueta de la imagen
+        id: meta
+        run: |
+          echo "nombre=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.imagen }}" >> "$GITHUB_OUTPUT"
+          echo "sha=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else echo "version=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir la imagen (sin publicar) para escanearla
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.contexto }}
+          load: true
+          tags: ${{ matrix.imagen }}:scan
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.imagen }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}
+
+      - name: Escaneo de vulnerabilidades (Trivy) - bloquea si hay CRITICAL
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ matrix.imagen }}:scan
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Iniciar sesion en GHCR
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar en GHCR (version + sha)
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.contexto }}
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.nombre }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.nombre }}:${{ steps.meta.outputs.sha }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.imagen }}
+
+  # ---------------------------------------------------------------- 3. VERIFICAR EL DESPLIEGUE EN RAILWAY
+  verificar-despliegue:
+    name: Verificar version desplegada en Railway
+    needs: imagen
+    # Solo en push a main y si el repositorio define la variable API_BASE_URL (https://nginx-production-2603.up.railway.app, sin /api)
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.API_BASE_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Esperar a que /health reporte este commit (maximo 12 minutos)
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          esperada="sha-${GITHUB_SHA::7}"
+          echo "Version esperada en $API_BASE_URL/health: $esperada"
+          for intento in $(seq 1 48); do
+            cuerpo="$(curl -s --max-time 10 "${API_BASE_URL%/}/health" || true)"
+            echo "[$intento] $cuerpo"
+            if echo "$cuerpo" | grep -q "\"version\":\"$esperada\""; then echo "Despliegue verificado: $esperada"; exit 0; fi
+            sleep 15
+          done
+          echo "Railway no reporto la version $esperada a tiempo: revisar el despliegue o hacer Rollback en Railway."
+          exit 1

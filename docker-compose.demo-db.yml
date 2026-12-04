@@ -1,0 +1,48 @@
+# =====================================================================
+# Base de datos LOCAL para reproducir el despliegue SIN credenciales de Supabase.
+#
+# En produccion la base es Supabase (Session Pooler). Para ensayar despliegues, rollbacks y la
+# observabilidad en una maquina cualquiera se usa este override, que agrega un PostgreSQL con el
+# mismo esquema (database/init/01_schema.sql) y los catalogos (02_seed.sql), y apunta las dos
+# replicas a el. No lleva ningun dato de usuarios.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.demo-db.yml up -d --build
+# =====================================================================
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: xchang-db-demo
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: xchang
+      POSTGRES_PASSWORD: ${DEMO_DB_PASSWORD:-xchang_demo_local}
+      POSTGRES_DB: xchang
+    volumes:
+      - demo_db_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${DEMO_DB_PORT:-55433}:5432"
+    healthcheck:
+      # -h 127.0.0.1 fuerza TCP: durante initdb Postgres solo escucha por socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U xchang -d xchang"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  backend-1:
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=xchang;Username=xchang;Password=${DEMO_DB_PASSWORD:-xchang_demo_local};SSL Mode=Disable"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend-2:
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=xchang;Username=xchang;Password=${DEMO_DB_PASSWORD:-xchang_demo_local};SSL Mode=Disable"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  demo_db_data:

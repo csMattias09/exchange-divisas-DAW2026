@@ -8,3 +8,12 @@ README.md
 **/appsettings.json
 **/appsettings.Development.json
 !**/appsettings.example.json
+
+# Entrega 3: archivos de operacion que no van dentro de la imagen
+docs
+database
+observability
+scripts
+.deploy
+.github
+docker-compose*.yml

@@ -1,12 +1,20 @@
 # Levanta el backend igual que en produccion: Nginx como reverse proxy y balanceador
 # delante de 2 replicas de la API. El frontend vive en su propio repositorio
 # (intercambio_Divisas_Front_Web) con su propio docker-compose.yml.
+name: xchang-backend
+
+# Version de las imagenes: IMAGE_TAG (por defecto "latest"). Con IMAGE_TAG=1.2.0 se usan las
+# imagenes xchang-backend:1.2.0 y xchang-nginx:1.2.0; asi se despliega y se revierte una version
+# (scripts/deploy.sh y scripts/rollback.sh). GIT_SHA queda en las etiquetas OCI de la imagen.
 x-backend: &backend
   build:
     context: .
     dockerfile: Dockerfile
-  image: xchang-backend:latest
-  environment:
+    args:
+      VERSION: ${IMAGE_TAG:-latest}
+      REVISION: ${GIT_SHA:-local}
+  image: ${BACKEND_IMAGE:-xchang-backend}:${IMAGE_TAG:-latest}
+  environment: &backend-env
     ASPNETCORE_ENVIRONMENT: Production
     ConnectionStrings__DefaultConnection: ${SUPABASE_DB_CONNECTION}
     Supabase__ProjectId: ${SUPABASE_PROJECT_ID}
@@ -24,19 +32,30 @@ services:
   backend-1:
     <<: *backend
     container_name: xchang-backend-1
+    environment:
+      <<: *backend-env
+      BackgroundJobs__NotificacionesEnabled: "true"
 
   backend-2:
     <<: *backend
     container_name: xchang-backend-2
+    environment:
+      <<: *backend-env
+      BackgroundJobs__NotificacionesEnabled: "false"   # solo backend-1 procesa la cola de correos
 
   nginx:
     build:
       context: ./nginx
-    image: xchang-nginx:latest
+      args:
+        VERSION: ${IMAGE_TAG:-latest}
+        REVISION: ${GIT_SHA:-local}
+    image: ${NGINX_IMAGE:-xchang-nginx}:${IMAGE_TAG:-latest}
     container_name: xchang-nginx
     ports:
       - "5198:8080"
     depends_on:
-      - backend-1
-      - backend-2
+      backend-1:
+        condition: service_healthy
+      backend-2:
+        condition: service_healthy
     restart: unless-stopped
