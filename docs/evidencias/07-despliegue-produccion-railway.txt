@@ -52,3 +52,20 @@ backend : ERROR  new_security_rating=3 (exige 1)  new_coverage=20.2 (exige 80)
 frontend: ERROR  new_security_rating=3 (exige 1)
   -> el despliegue no se bloqueo: "Wait for CI" de Railway solo espera los workflows de GitHub Actions
      y el workflow "SonarQube" no espera el resultado del Quality Gate.
+
+$ hallazgo: primer push con "Wait for CI" activo (commit ff3649b, 00:36)
+  Railway: backend-1 y backend-2 "Waiting for CI" mientras corria el job "Verificar version desplegada en Railway",
+  que estaba DENTRO del workflow del push y esperaba a que /health mostrara sha-ff3649b.
+  Bloqueo mutuo: Railway esperaba al job y el job esperaba a Railway.
+00:52:06 job de verificacion=failure (12 minutos sin ver sha-ff3649b) | /health={"status":"ok","version":"sha-25644e0"}
+  Railway: despliegue de ff3649b SKIPPED - "CI check suite failed" (produccion siguio en sha-25644e0)
+
+$ correccion (commit bd93082)
+  La verificacion paso a .github/workflows/verificar-despliegue.yml, disparado por deployment_status:
+  Railway registra cada despliegue en GitHub (entorno "xchang / production", creado por railway-app[bot]).
+  success -> exige 6 respuestas seguidas de /health con sha-<commit>; failure/error -> el job falla.
+00:54:34 {"status":"ok","version":"sha-25644e0"}      <- push de bd93082; CI en curso
+00:58:02 {"status":"ok","version":"sha-bd93082"}      <- Railway desplego solo, sin intervencion manual
+  Verificar despliegue #1-#3: skipped (estados intermedios del despliegue)
+  Verificar despliegue #4 (run 47277696796, deployment status success): success en 31 s
+8 de 8 GET /health -> {"status":"ok","version":"sha-bd93082"}
