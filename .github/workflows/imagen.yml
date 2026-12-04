@@ -78,7 +78,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}
 
       - name: Escaneo de vulnerabilidades (Trivy) - bloquea si hay CRITICAL
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 (fijada por commit)
         with:
           image-ref: ${{ matrix.imagen }}:scan
           severity: CRITICAL
