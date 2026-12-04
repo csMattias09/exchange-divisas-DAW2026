@@ -4,7 +4,8 @@ Esta carpeta y los archivos de la raíz que se agregaron en la Entrega 3. Todo s
 
 | Archivo | Para qué sirve |
 |---|---|
-| `.github/workflows/imagen.yml` | Pipeline: pruebas → imágenes `backend` y `nginx` → escaneo Trivy → publicación en GHCR (`X.Y.Z` y `sha-<commit>`) → verificación del despliegue en Railway (`GET /health` debe reportar el commit). |
+| `.github/workflows/imagen.yml` | Pipeline: pruebas → imágenes `backend` y `nginx` → escaneo Trivy → publicación en GHCR (`X.Y.Z` y `sha-<commit>`). |
+| `.github/workflows/verificar-despliegue.yml` | Se dispara con `deployment_status` cuando Railway termina un despliegue: `GET /health` debe reportar `sha-<commit>` en ambas réplicas; si Railway no desplegó, falla. Va aparte de `imagen.yml` para no bloquear a "Wait for CI" (evidencia 07). |
 | `Dockerfile`, `nginx/Dockerfile` | Etiquetas OCI (`version`, `revision`, `source`), `APP_VERSION` y `HEALTHCHECK`. |
 | `X-Chang.API/Program.cs` | `GET /health` ahora incluye `version`; la cola de correos se puede apagar por réplica (`BackgroundJobs__NotificacionesEnabled=false` en backend-2). |
 | `nginx/default.conf.template` | Se agregó `/nginx-health` (salud del propio Nginx). |
@@ -43,4 +44,4 @@ bash scripts/rollback.sh                         # vuelve a 1.0.0 y comprueba GE
 | Revertir | `scripts/rollback.sh [X.Y.Z]` | Servicio → **Deployments** → ⋮ del despliegue anterior → **Rollback** (repetir en nginx, backend-1 y backend-2) |
 | Logs | Grafana / Loki | `railway logs --service backend-1` o el panel **Logs** de cada servicio |
 
-Variables del repositorio en GitHub (**Settings → Secrets and variables → Actions → Variables**): `API_BASE_URL = https://nginx-production-2603.up.railway.app` (sin `/api`; activa el job `verificar-despliegue`).
+Variables del repositorio en GitHub (**Settings → Secrets and variables → Actions → Variables**): `API_BASE_URL = https://nginx-production-2603.up.railway.app` (sin `/api`; activa el workflow `Verificar despliegue`).

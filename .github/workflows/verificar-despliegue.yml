@@ -1,0 +1,51 @@
+name: Verificar despliegue
+
+# Verifica el despliegue de Railway DESPUES de que ocurre.
+# Railway registra cada despliegue en GitHub (entorno "xchang / production") y le pone un estado.
+# Este workflow corre con ese evento y no forma parte de los checks del push: si estuviera en "Imagen Docker",
+# Railway ("Wait for CI") esperaria a este job y este job esperaria a Railway (bloqueo mutuo; ver evidencia 07).
+#   estado success          -> GET /health debe reportar sha-<commit> en ambas replicas
+#   estado failure / error  -> el job falla: Railway no desplego ese commit (revisar CI o hacer Rollback)
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verificar-despliegue-${{ github.event.deployment.sha }}
+  cancel-in-progress: false
+
+jobs:
+  verificar:
+    name: Verificar version desplegada en Railway
+    if: >-
+      ${{ startsWith(github.event.deployment.environment, 'xchang')
+          && contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state)
+          && vars.API_BASE_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comprobar que /health reporta el commit desplegado
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          ESTADO: ${{ github.event.deployment_status.state }}
+          COMMIT: ${{ github.event.deployment.sha }}
+        run: |
+          esperada="sha-${COMMIT::7}"
+          if [ "$ESTADO" != "success" ]; then
+            echo "Railway reporto '$ESTADO' para $esperada: el commit no se desplego."
+            echo "Revisar los checks del commit (con 'Wait for CI', un check fallido detiene el despliegue) o hacer Rollback en Railway."
+            exit 1
+          fi
+          # Hay 2 replicas detras de Nginx: se exigen 6 respuestas seguidas con la version nueva (maximo 10 minutos).
+          echo "Version esperada en $API_BASE_URL/health: $esperada"
+          seguidas=0
+          for intento in $(seq 1 120); do
+            cuerpo="$(curl -s --max-time 10 "${API_BASE_URL%/}/health" || true)"
+            if echo "$cuerpo" | grep -q "\"version\":\"$esperada\""; then seguidas=$((seguidas + 1)); else seguidas=0; fi
+            echo "[$intento] $cuerpo (seguidas: $seguidas)"
+            if [ "$seguidas" -ge 6 ]; then echo "Despliegue verificado: $esperada en ambas replicas"; exit 0; fi
+            sleep 5
+          done
+          echo "Railway reporto el despliegue pero /health no muestra $esperada de forma estable: revisar o hacer Rollback."
+          exit 1

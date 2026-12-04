@@ -2,9 +2,11 @@ name: Imagen Docker
 
 # Pipeline de entrega del backend (complementa al workflow "SonarQube", que ya compila, prueba y analiza):
 #   pull_request a main  -> prueba y construye las imagenes (no publica nada)
-#   push a main          -> prueba, escanea, publica en GHCR (etiqueta sha-<commit>) y VERIFICA el despliegue en Railway
+#   push a main          -> prueba, escanea y publica en GHCR (etiqueta sha-<commit>)
 #   tag vX.Y.Z           -> igual, y publica ademas la etiqueta de version X.Y.Z (la que se usa para rollback)
 # El despliegue en si lo hace Railway al detectar el push a main (Settings > "Wait for CI" activado).
+# La verificacion del despliegue esta en verificar-despliegue.yml (evento deployment_status), fuera de
+# este workflow: si estuviera aqui, Railway esperaria a ese job y el job esperaria a Railway.
 on:
   pull_request:
     branches: [main]
@@ -107,26 +109,3 @@ jobs:
             REVISION=${{ github.sha }}
             SOURCE=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.imagen }}
-
-  # ---------------------------------------------------------------- 3. VERIFICAR EL DESPLIEGUE EN RAILWAY
-  verificar-despliegue:
-    name: Verificar version desplegada en Railway
-    needs: imagen
-    # Solo en push a main y si el repositorio define la variable API_BASE_URL (https://nginx-production-2603.up.railway.app, sin /api)
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.API_BASE_URL != '' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Esperar a que /health reporte este commit (maximo 12 minutos)
-        env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
-        run: |
-          esperada="sha-${GITHUB_SHA::7}"
-          echo "Version esperada en $API_BASE_URL/health: $esperada"
-          for intento in $(seq 1 48); do
-            cuerpo="$(curl -s --max-time 10 "${API_BASE_URL%/}/health" || true)"
-            echo "[$intento] $cuerpo"
-            if echo "$cuerpo" | grep -q "\"version\":\"$esperada\""; then echo "Despliegue verificado: $esperada"; exit 0; fi
-            sleep 15
-          done
-          echo "Railway no reporto la version $esperada a tiempo: revisar el despliegue o hacer Rollback en Railway."
-          exit 1
