@@ -52,7 +52,9 @@ Variables del repositorio en GitHub (**Settings → Secrets and variables → Ac
 Mismo enfoque que la práctica del curso (`grafana-node-demo`): la API envía **trazas, métricas y logs** directamente a Grafana Cloud con OpenTelemetry, sin agentes ni contenedores extra. Sin las variables `OTEL_*` (desarrollo, pruebas, CI) no se envía nada.
 
 1. En Grafana Cloud: **Connections → Add new connection → OpenTelemetry (OTLP)** → generar un token. Copiar el **OTLP endpoint** (termina en `/otlp`) y el valor `Authorization=Basic <base64>`.
-2. En Railway, en **backend-1 y backend-2** → **Variables** (el token es secreto: solo aquí, nunca en el repositorio):
+2. En Railway, en **backend-1 y backend-2** → **Variables** → **+ New Variable** (el token es secreto: solo aquí, nunca en el repositorio).
+   **Cuidado con el Raw Editor:** reemplaza la lista completa. Si se pega solo el bloque `OTEL_*`, se borran `ConnectionStrings__DefaultConnection`, `Cors__AllowedOrigins`, `FrontendSettings__BaseUrl` y, en backend-2, `BackgroundJobs__NotificacionesEnabled=false`; el despliegue nuevo falla el healthcheck (Railway mantiene el anterior). Paso así el 4 dic: los valores se recuperaron desde la pestaña **Console** del contenedor activo (`printenv`).
+   Valor de `OTEL_EXPORTER_OTLP_HEADERS`: la línea que muestra Grafana, con `Basic%20` + base64 de `INSTANCE_ID:TOKEN` (empieza con `MTk0MzQxMz`), no el token `glc_...` directo.:
 
 | Variable | Valor |
 |---|---|
