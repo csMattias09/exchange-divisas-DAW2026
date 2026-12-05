@@ -15,6 +15,13 @@ AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Version desplegada (APP_VERSION o el commit de Railway; ver Helpers/VersionDesplegada.cs).
+var versionDesplegada = VersionDesplegada.Actual();
+
+// Trazas, metricas y logs hacia Grafana Cloud (solo si estan las variables OTEL_*; ver Helpers/Telemetria.cs).
+// La version desplegada viaja como service.version, asi en Grafana se distingue cada release.
+builder.AddTelemetriaGrafanaCloud(versionDesplegada);
+
 // Orígenes permitidos separados por coma (Cors__AllowedOrigins en producción).
 // Sin configuración solo se permite el frontend local de Quasar.
 var origenesPermitidos = (builder.Configuration["Cors:AllowedOrigins"] ?? "http://localhost:9200")
@@ -28,7 +35,7 @@ builder.Services.AddCors(options =>
               .AllowAnyMethod());
 });
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.Filters.Add<ContadorOperacionesFilter>());
 builder.Services.AddOpenApi();
 
 builder.Services.AddDbContext<ExchangeDivisasDbContext>(options =>
@@ -98,12 +105,6 @@ if (app.Environment.IsDevelopment())
 }
 app.UseCors("dev");
 app.UseHttpsRedirection();
-
-// Version desplegada: APP_VERSION (la fija la imagen Docker con la etiqueta X.Y.Z o sha-<commit>);
-// en Railway, si no esta definida, se usa el commit que Railway expone en RAILWAY_GIT_COMMIT_SHA.
-var versionDesplegada = Environment.GetEnvironmentVariable("APP_VERSION") is { Length: > 0 } v && v != "dev"
-    ? v
-    : Environment.GetEnvironmentVariable("RAILWAY_GIT_COMMIT_SHA") is { Length: >= 7 } sha ? $"sha-{sha[..7]}" : "dev";
 
 // Health check para Railway y el balanceo de Nginx; no expone detalles del error.
 // Incluye la version para saber, desde fuera, que codigo esta atendiendo (y para verificar un rollback).

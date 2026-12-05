@@ -12,6 +12,7 @@ Esta carpeta y los archivos de la raíz que se agregaron en la Entrega 3. Todo s
 | `docker-compose.yml` | Imágenes versionadas con `IMAGE_TAG`, `depends_on` con `service_healthy`, `name: xchang-backend`. |
 | `docker-compose.demo-db.yml` | PostgreSQL local con el mismo esquema, para ensayar sin credenciales de Supabase. |
 | `docker-compose.observability.yml` + `observability/` | Grafana + Loki + Promtail con el dashboard **X-Chang - Observabilidad** ya provisionado. |
+| `X-Chang.API/Helpers/Telemetria.cs` + `observability/grafana-cloud/` | Producción: la API envía trazas, métricas y logs a **Grafana Cloud** con OpenTelemetry (OTLP), como en la práctica `grafana-node-demo`. Dashboard importable **X-Chang - Produccion (Grafana Cloud)**. |
 | `database/init/` | Esquema (33 tablas, con `IDENTITY`) y catálogos para la base de demostración. |
 | `scripts/smoke-test.sh` | Prueba de humo (salud, catálogo, registro, login, ruta protegida, logout). Sirve también contra producción. |
 | `scripts/deploy.sh`, `scripts/rollback.sh` | Despliegan una versión etiquetada y vuelven a la anterior (automático si el despliegue falla). |
@@ -42,6 +43,33 @@ bash scripts/rollback.sh                         # vuelve a 1.0.0 y comprueba GE
 | Desplegar | `scripts/deploy.sh X.Y.Z` | `git push` a `main` (Railway construye el Dockerfile; activar **Wait for CI**) |
 | Verificar versión | `GET /health` → `version` | igual: `GET https://nginx-production-2603.up.railway.app/health` |
 | Revertir | `scripts/rollback.sh [X.Y.Z]` | Servicio → **Deployments** → ⋮ del despliegue anterior → **Rollback** (repetir en nginx, backend-1 y backend-2) |
-| Logs | Grafana / Loki | `railway logs --service backend-1` o el panel **Logs** de cada servicio |
+| Logs, métricas y trazas | Grafana / Loki locales | **Grafana Cloud** (ver abajo); además `railway logs --service backend-1` o el panel **Logs** de cada servicio |
 
 Variables del repositorio en GitHub (**Settings → Secrets and variables → Actions → Variables**): `API_BASE_URL = https://nginx-production-2603.up.railway.app` (sin `/api`; activa el workflow `Verificar despliegue`).
+
+## Observabilidad en producción: Grafana Cloud
+
+Mismo enfoque que la práctica del curso (`grafana-node-demo`): la API envía **trazas, métricas y logs** directamente a Grafana Cloud con OpenTelemetry, sin agentes ni contenedores extra. Sin las variables `OTEL_*` (desarrollo, pruebas, CI) no se envía nada.
+
+1. En Grafana Cloud: **Connections → Add new connection → OpenTelemetry (OTLP)** → generar un token. Copiar el **OTLP endpoint** (termina en `/otlp`) y el valor `Authorization=Basic <base64>`.
+2. En Railway, en **backend-1 y backend-2** → **Variables** (el token es secreto: solo aquí, nunca en el repositorio):
+
+| Variable | Valor |
+|---|---|
+| `OTEL_SERVICE_NAME` | `xchang-backend` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `https://otlp-gateway-prod-XXXX.grafana.net/otlp` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Basic%20<base64>` (`%20` en lugar del espacio) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `10000` |
+
+3. Cada réplica se identifica con `RAILWAY_SERVICE_NAME` (etiqueta `instance` = `backend-1` / `backend-2`) y la versión desplegada viaja como `service.version` (la misma de `GET /health`).
+4. **Dashboards → New → Import** → subir `observability/grafana-cloud/xchang-grafana-cloud.json`.
+
+Qué se envía:
+
+| Señal | Contenido | Dónde se consulta |
+|---|---|---|
+| Trazas | Cada petición HTTP (sin `GET /health`), cada consulta a PostgreSQL (Npgsql), llamadas a Brevo y Groq, y el tramo propio `procesar_cola_correos` | Explore → `grafanacloud-…-traces` → `{ resource.service.name = "xchang-backend" }` |
+| Métricas | `http_server_request_duration_seconds_*` (por ruta, código y réplica), `xchang_operaciones_total{operacion, resultado}` (métrica propia), memoria/GC de .NET, pool de conexiones | Explore → `grafanacloud-…-prom` |
+| Logs | Logs de la API (EF Core solo Warning o mayor; el SQL ya va en las trazas) | Explore → `grafanacloud-…-logs` → `{service_name="xchang-backend"}` |
+
