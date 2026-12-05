@@ -14,9 +14,9 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 SALIDA = Path(__file__).with_name("diagrama-arquitectura.png")
 ROJO, GRIS, AZUL, VERDE, NARANJA, MORADO = "#C0392B", "#2C3E50", "#2E86C1", "#1E8449", "#CA6F1E", "#7D3C98"
 
-fig, ax = plt.subplots(figsize=(17, 10.5))
+fig, ax = plt.subplots(figsize=(17, 11.6))
 ax.set_xlim(0, 170)
-ax.set_ylim(0, 105)
+ax.set_ylim(-11, 105)
 ax.axis("off")
 
 
@@ -64,7 +64,7 @@ zona(30, 62, 38, 31, "VERCEL (frontend)", GRIS)
 zona(30, 22, 82, 36, "RAILWAY - proyecto xchang (us-east4)", VERDE)
 zona(117, 22, 52, 36, "SUPABASE / EXTERNOS", NARANJA)
 zona(73, 62, 96, 31, "GITHUB - CI/CD", ROJO)
-zona(30, 3, 139, 15, "OBSERVABILIDAD (Grafana + Loki + Promtail)", MORADO)
+zona(30, -7, 139, 25, "OBSERVABILIDAD - Grafana Cloud (OpenTelemetry)", MORADO)
 
 # ------------------------------------------------------------------ cliente
 caja(4, 66, 18, 14, "Navegador", AZUL, sub="usuario final\nHTTPS")
@@ -88,9 +88,14 @@ caja(140, 70, 26, 10, "SonarCloud", ROJO, sub="Quality Gate", fs=10)
 caja(140, 63, 26, 5.5, "GHCR", ROJO, sub=None, fs=10)
 
 # ------------------------------------------------------------------ observabilidad
-caja(36, 6, 30, 7, "Promtail", MORADO, fs=10)
-caja(78, 6, 30, 7, "Loki (logs 7 dias)", MORADO, fs=10)
-caja(120, 6, 30, 7, "Grafana (paneles)", MORADO, fs=10)
+caja(34, -3, 36, 14, "Ensayo local (docker compose)", GRIS,
+     sub="Promtail -> Loki -> Grafana\nlogs de nginx, backend-1, backend-2 y db\n(docker-compose.observability.yml)", fs=10.5)
+caja(78, 5, 30, 8.5, "OTLP gateway (HTTPS)", MORADO, sub="Authorization Basic\ntoken solo en variables OTEL_* de Railway", fs=10)
+caja(118, 6, 14, 7.5, "Tempo", MORADO, sub="trazas", fs=10.5)
+caja(134.5, 6, 14, 7.5, "Prometheus", MORADO, sub="metricas", fs=10.5)
+caja(151, 6, 14, 7.5, "Loki", MORADO, sub="logs", fs=10.5)
+caja(117, -5.5, 49, 7.5, "Grafana Cloud - dashboard de produccion", MORADO,
+     sub="16 paneles: version y trafico por replica,\nlatencia p95, errores 5xx, logs y trazas", fs=10.5)
 
 # ------------------------------------------------------------------ recorrido de la solicitud
 tramo([(22, 73), (34, 73)], AZUL)
@@ -115,12 +120,14 @@ tramo([(82, 80.4), (82, 87), (49, 87), (49, 80.4)], ROJO, ls="--")
 rotulo(66, 87, "push a master -> deploy (Vercel)", ROJO, fs=8)
 
 # ------------------------------------------------------------------ logs
-tramo([(34, 33), (31.7, 33), (31.7, 9.5), (36, 9.5)], MORADO, ls=":")
-rotulo(31.7, 21, "logs", MORADO, fs=8, rot=90)
-flecha((66, 9.5), (78, 9.5), MORADO)
-flecha((108, 9.5), (120, 9.5), MORADO)
+tramo([(93, 25.7), (93, 13.8)], MORADO, ls=":", lw=2.2)
+tramo([(108.3, 43), (114.5, 43), (114.5, 11.5), (108.3, 11.5)], MORADO, ls=":", lw=2.2)
+rotulo(93, 19.5, "OTLP: trazas, metricas y logs\n(backend-1 y backend-2)", MORADO, fs=8)
+tramo([(108.3, 8), (117.7, 8)], MORADO)
+for x in (125, 141.5, 158):
+    flecha((x, 5.7), (x, 2.3), MORADO)
 
-ax.text(85, 0.5, "Solidas: solicitud del usuario.   Punteadas: logs / servicios externos.   Rojas: pipeline de entrega.",
+ax.text(85, -10, "Solidas: solicitud del usuario.   Punteadas: servicios externos / telemetria (morado).   Rojas: pipeline de entrega.",
         ha="center", fontsize=9.5, color="#555")
 
 fig.savefig(SALIDA, dpi=150, bbox_inches="tight", facecolor="white")
