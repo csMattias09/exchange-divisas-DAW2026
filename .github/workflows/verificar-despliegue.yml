@@ -4,8 +4,11 @@ name: Verificar despliegue
 # Railway registra cada despliegue en GitHub (entorno "xchang / production") y le pone un estado.
 # Este workflow corre con ese evento y no forma parte de los checks del push: si estuviera en "Imagen Docker",
 # Railway ("Wait for CI") esperaria a este job y este job esperaria a Railway (bloqueo mutuo; ver evidencia 07).
-#   estado success          -> GET /health debe reportar sha-<commit> en ambas replicas
-#   estado failure / error  -> el job falla: Railway no desplego ese commit (revisar CI o hacer Rollback)
+#   estado success          -> GET /health debe reportar sha-<commit> en ambas replicas (si no, el job falla)
+#   estado failure / error  -> aviso (warning) y resumen, SIN fallar el job: Railway ya muestra el despliegue
+#                              fallido y sigue sirviendo la version anterior. Si este job fallara, el commit
+#                              quedaria con un check en rojo y "Wait for CI" saltaria cualquier redespliegue
+#                              posterior del mismo commit (paso el 4 dic con 840858f, evidencia 08).
 on:
   deployment_status:
 
@@ -33,9 +36,11 @@ jobs:
         run: |
           esperada="sha-${COMMIT::7}"
           if [ "$ESTADO" != "success" ]; then
-            echo "Railway reporto '$ESTADO' para $esperada: el commit no se desplego."
-            echo "Revisar los checks del commit (con 'Wait for CI', un check fallido detiene el despliegue) o hacer Rollback en Railway."
-            exit 1
+            msg="Railway reporto '$ESTADO' para $esperada: ese despliegue no entro y Railway sigue con la version anterior. Revisar los logs del despliegue en Railway (healthcheck, variables)."
+            echo "::warning title=Despliegue no aplicado::$msg"
+            echo "### Despliegue no aplicado" >> "$GITHUB_STEP_SUMMARY"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           # Hay 2 replicas detras de Nginx: se exigen 6 respuestas seguidas con la version nueva (maximo 10 minutos).
           echo "Version esperada en $API_BASE_URL/health: $esperada"

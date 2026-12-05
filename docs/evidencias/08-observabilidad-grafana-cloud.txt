@@ -1,0 +1,60 @@
+Evidencia 08 - Observabilidad en produccion con Grafana Cloud (OpenTelemetry)
+Fecha: 4 de diciembre de 2026 (horas en GMT-5)
+Captura del dashboard: docs/evidencias/08-grafana-cloud-dashboard.jpg
+
+$ que se envia (X-Chang.API/Helpers/Telemetria.cs, paquetes OpenTelemetry 1.15)
+  trazas   -> Tempo       peticiones ASP.NET Core, HttpClient (Brevo, Groq), consultas SQL (Npgsql),
+                          tramo propio "procesar_cola_correos" de la cola de notificaciones
+  metricas -> Prometheus  http_server_request_duration_seconds, runtime .NET, pool de Npgsql,
+                          metrica propia xchang_operaciones_total{operacion, resultado=ok|rechazada|error}
+  logs     -> Loki        ILogger de la API (EF Core solo Warning o mayor)
+  Sin OTEL_EXPORTER_OTLP_ENDPOINT (desarrollo, pruebas, CI) no se registra ni se envia nada.
+
+$ variables en Railway (backend-1 y backend-2; los valores no se versionan)
+  OTEL_SERVICE_NAME=xchang-backend
+  OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gateway-prod-<region>.grafana.net/otlp
+  OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<base64 de INSTANCE_ID:TOKEN>
+  OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+  OTEL_METRIC_EXPORT_INTERVAL=10000
+  Cada replica se distingue por RAILWAY_SERVICE_NAME (etiqueta instance) y envia su version (service_version).
+
+$ hallazgos durante la puesta en marcha
+  1. Header con el token glc_ directo (sin base64 de INSTANCE_ID:TOKEN): Grafana Cloud no acepta los datos
+     y no llega nada. Se corrigio con la linea "Authorization=Basic%20..." que genera Grafana.
+  2. Las variables OTEL se pegaron con el Raw Editor de Railway, que REEMPLAZA la lista completa:
+     se borraron ConnectionStrings__DefaultConnection, Cors__AllowedOrigins, FrontendSettings__BaseUrl
+     y BackgroundJobs__NotificacionesEnabled. El despliegue nuevo fallo el healthcheck y Railway mantuvo
+     el anterior (sin caida). Los valores se recuperaron con printenv desde la pestana Console del
+     contenedor activo y se volvieron a cargar con "+ New Variable". Rollback NO restauro las variables.
+  3. El commit 840858f quedo con checks "Verificar version desplegada" en rojo (por los despliegues
+     fallidos) y "Wait for CI" salto todos sus redespliegues. Se resolvio con un commit nuevo (9eef1c0)
+     y se cambio verificar-despliegue.yml: un despliegue fallido ahora deja un aviso, no un check rojo.
+
+$ curl -s https://nginx-production-2603.up.railway.app/health   (6 veces, ~19:32)
+  6 {"status":"ok","version":"sha-9eef1c0"}
+
+$ trafico de prueba (solo lectura y logins vacios), 40 rondas
+  GET  /api/moneda       -> 40 x 200
+  GET  /api/auth/me      -> 40 x 401 (sin token)
+  POST /api/auth/login {}-> 40 x 400 (validacion)
+
+$ consultas en Grafana Cloud (ventana de 10 minutos, ~19:34)
+  target_info{job="xchang-backend"}
+     backend-1  service_version=sha-9eef1c0
+     backend-2  service_version=sha-9eef1c0
+  sum by (instance) (increase(http_server_request_duration_seconds_count{http_route!="/health"}[10m]))
+     backend-1 -> 57      backend-2 -> 56            (least_conn de Nginx reparte por mitades)
+  sum by (http_route, http_response_status_code) (...)
+     api/Moneda 200 -> 36    api/auth/me 401 -> 40    api/auth/login 400 -> 38
+  histogram_quantile(0.95, ...)                       -> p95 = 0,085 s
+  sum by (operacion, resultado) (increase(xchang_operaciones_total[10m]))
+     Auth.Login rechazada -> 38                         (logins vacios: 4xx = "rechazada", no "error")
+  Errores 5xx                                         -> 0
+  Loki  {service_name="xchang-backend"}               -> 62 lineas
+  Tempo { resource.service.name = "xchang-backend" }  -> POST api/auth/login 67 ms, GET api/Moneda 13 ms,
+                                                         GET api/auth/me 7 ms, ...
+  (Los contadores muestran ~38 de 40 porque increase() extrapola dentro de la ventana.)
+
+$ Quality Gate de SonarCloud despues de los cambios
+  backend  (9eef1c0): OK - cobertura del codigo nuevo 96,8 % (>= 80), seguridad A, 36 pruebas xUnit
+  frontend (2386539): OK - acciones de GitHub fijadas por commit y npm ci --ignore-scripts en el Dockerfile

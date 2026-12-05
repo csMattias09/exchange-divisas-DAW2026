@@ -5,7 +5,7 @@ Esta carpeta y los archivos de la raíz que se agregaron en la Entrega 3. Todo s
 | Archivo | Para qué sirve |
 |---|---|
 | `.github/workflows/imagen.yml` | Pipeline: pruebas → imágenes `backend` y `nginx` → escaneo Trivy → publicación en GHCR (`X.Y.Z` y `sha-<commit>`). |
-| `.github/workflows/verificar-despliegue.yml` | Se dispara con `deployment_status` cuando Railway termina un despliegue: `GET /health` debe reportar `sha-<commit>` en ambas réplicas; si Railway no desplegó, falla. Va aparte de `imagen.yml` para no bloquear a "Wait for CI" (evidencia 07). |
+| `.github/workflows/verificar-despliegue.yml` | Se dispara con `deployment_status` cuando Railway termina un despliegue: `GET /health` debe reportar `sha-<commit>` en ambas réplicas; si Railway informa un despliegue fallido, deja un aviso sin fallar (un check en rojo haría que "Wait for CI" saltara los redespliegues de ese commit). Va aparte de `imagen.yml` para no bloquear a "Wait for CI" (evidencia 07). |
 | `Dockerfile`, `nginx/Dockerfile` | Etiquetas OCI (`version`, `revision`, `source`), `APP_VERSION` y `HEALTHCHECK`. |
 | `X-Chang.API/Program.cs` | `GET /health` ahora incluye `version`; la cola de correos se puede apagar por réplica (`BackgroundJobs__NotificacionesEnabled=false` en backend-2). |
 | `nginx/default.conf.template` | Se agregó `/nginx-health` (salud del propio Nginx). |
@@ -53,8 +53,8 @@ Mismo enfoque que la práctica del curso (`grafana-node-demo`): la API envía **
 
 1. En Grafana Cloud: **Connections → Add new connection → OpenTelemetry (OTLP)** → generar un token. Copiar el **OTLP endpoint** (termina en `/otlp`) y el valor `Authorization=Basic <base64>`.
 2. En Railway, en **backend-1 y backend-2** → **Variables** → **+ New Variable** (el token es secreto: solo aquí, nunca en el repositorio).
-   **Cuidado con el Raw Editor:** reemplaza la lista completa. Si se pega solo el bloque `OTEL_*`, se borran `ConnectionStrings__DefaultConnection`, `Cors__AllowedOrigins`, `FrontendSettings__BaseUrl` y, en backend-2, `BackgroundJobs__NotificacionesEnabled=false`; el despliegue nuevo falla el healthcheck (Railway mantiene el anterior). Paso así el 4 dic: los valores se recuperaron desde la pestaña **Console** del contenedor activo (`printenv`).
-   Valor de `OTEL_EXPORTER_OTLP_HEADERS`: la línea que muestra Grafana, con `Basic%20` + base64 de `INSTANCE_ID:TOKEN` (empieza con `MTk0MzQxMz`), no el token `glc_...` directo.:
+   **Cuidado con el Raw Editor:** reemplaza la lista completa. Si se pega solo el bloque `OTEL_*`, se borran `ConnectionStrings__DefaultConnection`, `Cors__AllowedOrigins`, `FrontendSettings__BaseUrl` y, en backend-2, `BackgroundJobs__NotificacionesEnabled=false`; el despliegue nuevo falla el healthcheck (Railway mantiene el anterior). Pasó así el 4 dic: los valores se recuperaron desde la pestaña **Console** del contenedor activo (`printenv`).
+   Valor de `OTEL_EXPORTER_OTLP_HEADERS`: la línea que muestra Grafana, con `Basic%20` + base64 de `INSTANCE_ID:TOKEN` (empieza con `MTk0MzQxMz`), no el token `glc_...` directo.
 
 | Variable | Valor |
 |---|---|
@@ -75,3 +75,5 @@ Qué se envía:
 | Métricas | `http_server_request_duration_seconds_*` (por ruta, código y réplica), `xchang_operaciones_total{operacion, resultado}` (métrica propia), memoria/GC de .NET, pool de conexiones | Explore → `grafanacloud-…-prom` |
 | Logs | Logs de la API (EF Core solo Warning o mayor; el SQL ya va en las trazas) | Explore → `grafanacloud-…-logs` → `{service_name="xchang-backend"}` |
 
+
+Resultado en producción (4 dic, versión `sha-9eef1c0`): las dos réplicas reportan, reparto 57/56 peticiones, p95 de 85 ms, 0 errores 5xx, logs en Loki y trazas en Tempo. Ver `docs/evidencias/08-observabilidad-grafana-cloud.txt` y la captura `08-grafana-cloud-dashboard.jpg`.
